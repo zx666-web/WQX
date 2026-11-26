@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手势调试台 · Christmas Tree</title>
+<style>
+  :root{
+    --bg:#050d13; --panel:rgba(10,22,30,.72); --line:rgba(120,160,180,.18);
+    --gold:#d9bb84; --ink:#e8f0f4; --dim:rgba(200,218,228,.55);
+    --ok:#4fd1a5; --warn:#e7b45c; --bad:#ff7a7a; --run:#67c6ff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.65 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;overflow:hidden}
+  body{
+    background:
+      radial-gradient(110% 80% at 50% -10%, rgba(40,90,130,.22), transparent 60%),
+      radial-gradient(80% 60% at 100% 100%, rgba(120,90,40,.12), transparent 60%),
+      var(--bg);
+  }
+  .wrap{height:100%;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);flex:none}
+  header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.16em;color:var(--gold)}
+  header .sub{font-size:12px;color:var(--dim);letter-spacing:.1em}
+  header .sp{flex:1}
+  header a{color:var(--dim);text-decoration:none;font-size:12px;border:1px solid var(--line);
+    padding:6px 12px;border-radius:999px;transition:.2s}
+  header a:hover{color:var(--gold);border-color:rgba(217,187,132,.5)}
+
+  .banner{display:none;margin:10px 18px 0;padding:10px 14px;border-radius:6px;font-size:13px;line-height:1.7;
+    border:1px solid rgba(255,122,122,.4);background:rgba(255,90,90,.08);color:#ffd9d9}
+  .banner.show{display:block}
+  .banner b{color:#ffb3b3}
+
+  main{flex:1;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(360px,.9fr);gap:14px;padding:14px 18px 16px;min-height:0}
+  @media (max-width:1000px){main{grid-template-columns:1fr;overflow:auto}}
+
+  .stage{position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;
+    background:#02080c;display:grid;place-items:center;min-height:0}
+  .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+    transform:scaleX(-1);display:none}
+  .stage canvas{pointer-events:none}
+  .stage.live video,.stage.live canvas{display:block}
+  .stage-empty{text-align:center;padding:30px;color:var(--dim);font-size:13px;letter-spacing:.08em}
+  .stage.live .stage-empty{display:none}
+  .stage-empty b{display:block;color:var(--gold);font-size:15px;letter-spacing:.18em;margin-bottom:8px;font-weight:500}
+  .stage-tools{position:absolute;left:0;right:0;bottom:0;display:flex;gap:8px;padding:10px;justify-content:center;
+    background:linear-gradient(transparent,rgba(2,8,12,.85))}
+  .btn{appearance:none;cursor:pointer;border:1px solid rgba(217,187,132,.4);border-radius:999px;
+    background:rgba(217,187,132,.12);color:#ffeccb;font:500 13px/1 "Microsoft YaHei",sans-serif;
+    letter-spacing:.14em;padding:11px 22px;transition:.2s}
+  .btn:hover{background:rgba(217,187,132,.22);border-color:rgba(217,187,132,.75)}
+  .btn:disabled{opacity:.45;cursor:default}
+  .btn.ghost{background:transparent;border-color:var(--line);color:var(--dim)}
+  .btn.ghost:hover{color:var(--gold);border-color:rgba(217,187,132,.5)}
+
+  aside{display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding-right:2px}
+  .card{flex:none;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px}
+  .card h2{margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
+  .checks{display:flex;flex-direction:column;gap:8px}
+  .chk{display:flex;align-items:flex-start;gap:9px;font-size:12.5px;line-height:1.55}
+  .dot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none;background:#445;box-shadow:0 0 0 3px rgba(120,160,180,.08)}
+  .dot.ok{background:var(--ok);box-shadow:0 0 10px rgba(79,209,165,.55)}
+  .dot.bad{background:var(--bad);box-shadow:0 0 10px rgba(255,122,122,.55)}
+  .dot.warn{background:var(--warn);box-shadow:0 0 10px rgba(231,180,92,.55)}
+  .dot.run{background:var(--run);box-shadow:0 0 10px rgba(103,198,255,.55);animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  .chk b{font-weight:500;color:#fff}
+  .chk small{display:block;color:var(--dim);font-size:11.5px;letter-spacing:.02em}
+
+  .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:12.5px}
+  .m{display:flex;justify-content:space-between;gap:8px;border-bottom:1px dashed rgba(120,160,180,.12);padding-bottom:4px}
+  .m span{color:var(--dim)}
+  .m b{font-weight:600;color:#fff;font-variant-numeric:tabular-nums}
+  .bar{grid-column:1/-1;margin-top:2px}
+  .bar i{display:block;height:6px;border-radius:3px;background:rgba(120,160,180,.16);overflow:hidden;margin-top:5px}
+  .bar i u{display:block;height:100%;width:0;background:linear-gradient(90deg,#67c6ff,#4fd1a5,#d9bb84);
+    transition:width .12s linear}
+  .fingers{grid-column:1/-1;display:flex;gap:6px;margin-top:4px}
+  .fg{flex:1;text-align:center;font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:5px 0}
+  .fg.on{color:#04121a;background:var(--gold);border-color:var(--gold);font-weight:600}
+
+  .logcard{flex:1 1 auto;display:flex;flex-direction:column;min-height:130px}
+  .log-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .log-head h2{margin:0;flex:1}
+  .mini{appearance:none;cursor:pointer;background:transparent;border:1px solid var(--line);color:var(--dim);
+    font-size:11px;padding:4px 10px;border-radius:999px;letter-spacing:.08em}
+  .mini:hover{color:var(--gold);border-color:rgba(217,187,132,.5)}
+  pre{margin:0;flex:1;overflow:auto;font:11.5px/1.65 Consolas,"Cascadia Mono",monospace;
+    color:#b9cbd6;white-space:pre-wrap;word-break:break-all}
+  pre .t{color:#5b7484}
+  pre .ok{color:var(--ok)} pre .bad{color:var(--bad)} pre .warn{color:var(--warn)} pre .info{color:#8fc4e8}
+
+  .tips{border-left:2px solid rgba(217,187,132,.5);padding-left:12px;font-size:12.5px;color:var(--dim);line-height:1.8}
+  .tips b{color:#ffe0ad;font-weight:500}
+  code{background:rgba(120,160,180,.12);padding:1px 6px;border-radius:4px;font-size:12px;color:#cfe6f2}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>手势调试台</h1>
+    <span class="sub">CAMERA · MODEL · RECOGNITION</span>
+    <span class="sp"></span>
+    <a href="./index.html">← 返回圣诞树</a>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <main>
+    <section class="stage" id="stage">
+      <video id="cam" playsinline muted autoplay></video>
+      <canvas id="overlay"></canvas>
+      <div class="stage-empty">
+        <b>摄像头未启动</b>
+        点下面的按钮授权，成功后这里会显示画面与手部骨架
+      </div>
+      <div class="stage-tools">
+        <button class="btn" id="btn-cam">开启摄像头</button>
+        <button class="btn ghost" id="btn-rescan">重新检测</button>
+        <button class="btn ghost" id="btn-stop" disabled>停止</button>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>四项检查</h2>
+        <div class="checks">
+          <div class="chk"><i class="dot" id="d-env"></i><div><b id="t-env">运行环境</b><small id="s-env">检测中…</small></div></div>
+          <div class="chk"><i class="dot" id="d-cam"></i><div><b id="t-cam">摄像头</b><small id="s-cam">未请求</small></div></div>
+          <div class="chk"><i class="dot" id="d-model"></i><div><b id="t-model">手势模型</b><small id="s-model">等待加载…</small></div></div>
+          <div class="chk"><i class="dot" id="d-detect"></i><div><b id="t-detect">手部检测</b><small id="s-detect">未运行</small></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>实时数据</h2>
+        <div class="metrics">
+          <div class="m"><span>帧率</span><b id="m-fps">—</b></div>
+          <div class="m"><span>手数</span><b id="m-hands">—</b></div>
+          <div class="m"><span>判定</span><b id="m-label">—</b></div>
+          <div class="m"><span>置信度</span><b id="m-score">—</b></div>
+          <div class="bar"><span style="color:var(--dim);font-size:11.5px">张开度 openness</span><i><u id="m-bar"></u></i></div>
+          <div class="fingers" id="m-fingers">
+            <div class="fg" data-f="0">拇指</div>
+            <div class="fg" data-f="1">食指</div>
+            <div class="fg" data-f="2">中指</div>
+            <div class="fg" data-f="3">无名</div>
+            <div class="fg" data-f="4">小指</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card logcard">
+        <div class="log-head">
+          <h2>运行日志</h2>
+          <button class="mini" id="btn-copy">复制</button>
+          <button class="mini" id="btn-clear">清空</button>
+        </div>
+        <pre id="log"></pre>
+      </div>
+
+      <div class="card">
+        <h2>常见原因</h2>
+        <div class="tips" id="tips">
+          <b>①</b> 必须从 <code>http://127.0.0.1:5173</code> 打开（<code>file://</code> / 内嵌预览都不行）<br>
+          <b>②</b> 地址栏左侧摄像头图标设为「允许」<br>
+          <b>③</b> 关掉占用摄像头的微信 / 会议软件
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const video = $("cam"), overlay = $("overlay"), stage = $("stage");
+const ctx = overlay.getContext("2d");
+const logs = [];
+
+/* ---------------- 日志 ---------------- */
+function stamp() {
+  const d = new Date();
+  return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0");
+}
+function log(msg, kind = "") {
+  const line = `[${stamp()}] ${msg}`;
+  logs.push(line);
+  const pre = $("log");
+  const span = document.createElement("span");
+  span.className = kind;
+  span.textContent = line + "\n";
+  pre.appendChild(span);
+  pre.scrollTop = pre.scrollHeight;
+}
+$("btn-clear").onclick = () => { logs.length = 0; $("log").textContent = ""; };
+$("btn-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(logs.join("\n")); $("btn-copy").textContent = "已复制"; }
+  catch { $("btn-copy").textContent = "复制失败"; }
+  setTimeout(() => ($("btn-copy").textContent = "复制"), 1500);
+};
+
+function mark(which, cls, text) {
+  $("d-" + which).className = "dot " + cls;
+  if (text) $("s-" + which).textContent = text;
+}
+
+/* ---------------- 环境检查 ---------------- */
+const env = {
+  protocol: location.protocol,
+  secure: window.isSecureContext,
+  iframe: (() => { try { return window.top !== window.self; } catch { return true; } })(),
+  media: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+};
+(function checkEnv() {
+  log("页面地址 " + location.href, "info");
+  log(`protocol=${env.protocol} secureContext=${env.secure} inIframe=${env.iframe} mediaDevices=${env.media}`, "info");
+  log("UA " + navigator.userAgent, "info");
+
+  const problems = [];
+  if (env.protocol === "file:") problems.push("当前是 file:// 打开，浏览器禁止调用摄像头");
+  else if (!env.secure) problems.push("当前不是安全上下文（需要 https 或 http://127.0.0.1）");
+  if (!env.media) problems.push("这个浏览器/环境没有暴露 getUserMedia");
+  if (env.iframe) problems.push("页面被嵌在 iframe 里，摄像头权限可能被容器禁用");
+
+  if (problems.length) {
+    mark("env", "bad", problems.join("；"));
+    $("banner").innerHTML = "<b>环境不满足，摄像头必然打不开。</b><br>" + problems.join("<br>") +
+      "<br>请用独立 Chrome 窗口打开 <code>http://127.0.0.1:5173/debug.html</code>（先双击 start.bat 启动服务）。";
+    $("banner").classList.add("show");
+    log("环境问题：" + problems.join(" | "), "bad");
+  } else {
+    mark("env", "ok", `安全上下文正常（${env.protocol}//${location.host}）`);
+    log("环境检查通过", "ok");
+  }
+})();
+
+/* ---------------- 设备枚举（判断是"没权限"还是"真没设备"） ---------------- */
+(async function enumDevices() {
+  try {
+    const list = await navigator.mediaDevices.enumerateDevices();
+    const cams = list.filter((d) => d.kind === "videoinput");
+    log(`系统枚举到视频输入设备：${cams.length} 个`, cams.length ? "ok" : "bad");
+    cams.forEach((d, i) => log(`  [${i}] ${d.label || "(未授权时名称可能为空)"}`, "info"));
+    if (!cams.length) {
+      mark("cam", "bad", "系统里没有任何摄像头设备");
+      $("banner").innerHTML = "<b>系统层面就没有摄像头设备。</b><br>" +
+        "这不是浏览器权限问题。笔记本请先按 <code>Fn + F8</code> 或 <code>Fn + F10</code>（键上有相机图标）打开硬件开关，" +
+        "屏幕会提示 Camera On/Off；再点下方「重新检测」。<br>" +
+        "如果快捷键没反应：检查屏幕边框有没有物理挡片，或进 BIOS（开机按 F2）把 Camera 设为 Enabled。";
+      $("banner").classList.add("show");
+    }
+  } catch (e) {
+    log("enumerateDevices 失败：" + e.message, "warn");
+  }
+})();
+
+/* ---------------- 模型加载 ---------------- */
+let landmarker = null;
+let modelReady = false;
+let activeDelegate = "-";
+
+async function createLandmarker(delegate) {
+  const { HandLandmarker, FilesetResolver } = await import("./vendor/mediapipe/vision_bundle.mjs");
+  const vision = await FilesetResolver.forVisionTasks("./vendor/mediapipe/wasm");
+  return HandLandmarker.createFromOptions(vision, {
+    baseOptions: { modelAssetPath: "./hand_landmarker.task", delegate },
+    runningMode: "VIDEO",
+    numHands: 2,
+    minHandDetectionConfidence: 0.5,
+    minHandPresenceConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+  });
+}
+
+(async function loadModel() {
+  mark("model", "run", "加载 WASM 与模型…");
+  log("开始加载 MediaPipe（本地 vendor + hand_landmarker.task）", "info");
+  const t0 = performance.now();
+  try {
+    landmarker = await createLandmarker("GPU");
+    activeDelegate = "GPU";
+  } catch (e) {
+    log("GPU 委托失败：" + (e && e.message ? e.message : e) + "，改用 CPU", "warn");
+    try {
+      landmarker = await createLandmarker("CPU");
+      activeDelegate = "CPU";
+    } catch (e2) {
+      mark("model", "bad", "模型加载失败：" + (e2 && e2.message ? e2.message : e2));
+      log("模型加载失败：" + (e2 && e2.stack ? e2.stack : e2), "bad");
+      return;
+    }
+  }
+  modelReady = true;
+  const ms = Math.round(performance.now() - t0);
+  mark("model", "ok", `就绪 · ${activeDelegate} · ${ms} ms`);
+  log(`模型就绪（${activeDelegate}，${ms} ms）`, "ok");
+})();
+
+/* ---------------- 摄像头 ---------------- */
+let stream = null, running = false, rafId = 0, lastVideoTime = -1;
+let fpsFrames = 0, fpsT0 = performance.now(), fps = 0;
+
+const ERR = {
+  NotAllowedError: "权限被拒绝：浏览器或系统把摄像头挡住了。点地址栏左侧图标 → 允许，然后刷新。",
+  PermissionDeniedError: "权限被拒绝：请在浏览器设置里允许本站使用摄像头。",
+  NotFoundError: "系统里没有可用摄像头：笔记本先按 Fn+F8 / Fn+F10（相机图标键）打开硬件开关，再点「重新检测」。",
+  DevicesNotFoundError: "没找到摄像头设备。",
+  NotReadableError: "摄像头被占用：微信 / 钉钉 / 会议软件可能正在用，先退出它们。",
+  TrackStartError: "摄像头启动失败：可能被其他程序占用。",
+  OverconstrainedError: "分辨率不被支持，已尝试降级。",
+  SecurityError: "安全限制：必须 https 或 http://127.0.0.1。",
+};
+
+/* 无摄像头自检：用 canvas 造一路假视频，专门验证「模型 + 检测循环」这段是否正常 */
+async function fakeStream() {
+  const c = document.createElement("canvas");
+  c.width = 1280; c.height = 720;
+  const x = c.getContext("2d");
+  let t = 0;
+  setInterval(() => {
+    t += 0.04;
+    x.fillStyle = "#07131c"; x.fillRect(0, 0, 1280, 720);
+    x.strokeStyle = "rgba(90,150,190,.5)"; x.lineWidth = 3;
+    for (let i = 0; i < 6; i++) {
+      const cx = 640 + Math.cos(t + i) * 260, cy = 360 + Math.sin(t * 1.3 + i) * 160;
+      x.beginPath(); x.arc(cx, cy, 34 + i * 6, 0, Math.PI * 2); x.stroke();
+    }
+    x.fillStyle = "#9fd4ef"; x.font = "28px sans-serif";
+    x.fillText("SIMULATED SIGNAL · 非真实画面", 40, 60);
+  }, 33);
+  return c.captureStream(30);
+}
+
+async function startCamera() {
+  $("btn-cam").disabled = true;
+  mark("cam", "run", "请求权限中…");
+  if (location.search.includes("fakesrc")) {
+    log("自检模式：使用模拟视频信号（不调用摄像头）", "warn");
+    stream = await fakeStream();
+  } else {
+    log("调用 getUserMedia({video:{1280x720, facingMode:user}})", "info");
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        audio: false,
+      });
+    } catch (e) {
+      const name = e && e.name ? e.name : "Unknown";
+      log(`getUserMedia 失败：${name} · ${e && e.message ? e.message : e}`, "bad");
+      mark("cam", "bad", (ERR[name] || "启动失败：" + name));
+      $("banner").innerHTML = "<b>摄像头打不开（" + name + "）</b><br>" + (ERR[name] || e.message || "");
+      $("banner").classList.add("show");
+      $("btn-cam").disabled = false;
+      return;
+    }
+  }
+
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const track = stream.getVideoTracks()[0];
+  const st = track.getSettings ? track.getSettings() : {};
+  stage.classList.add("live");
+  const camName = (track.label || "camera").slice(0, 26);
+  mark("cam", "ok", `已连接 · ${st.width || "?"}×${st.height || "?"} · ${camName}`);
+  log(`摄像头已连接：${track.label} ${st.width}×${st.height} @${st.frameRate || "?"}fps`, "ok");
+  $("banner").classList.remove("show");
+  $("btn-stop").disabled = false;
+  $("btn-cam").textContent = "重新连接";
+  $("btn-cam").disabled = false;
+  running = true;
+  loop();
+}
+
+function stopCamera() {
+  running = false;
+  cancelAnimationFrame(rafId);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  video.srcObject = null;
+  stage.classList.remove("live");
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  mark("cam", "warn", "已停止");
+  mark("detect", "warn", "未运行");
+  $("btn-stop").disabled = true;
+  $("btn-cam").disabled = false;
+  $("btn-cam").textContent = "开启摄像头";
+  log("摄像头已停止", "warn");
+}
+
+$("btn-cam").onclick = startCamera;
+$("btn-stop").onclick = stopCamera;
+
+async function rescan() {
+  log("重新枚举视频输入设备…", "info");
+  try {
+    const list = await navigator.mediaDevices.enumerateDevices();
+    const cams = list.filter((d) => d.kind === "videoinput");
+    log(`videoinput 数量：${cams.length}`, cams.length ? "ok" : "bad");
+    cams.forEach((d, i) => log(`  [${i}] ${d.label || "(无名称)"}`, "info"));
+    if (!cams.length) {
+      mark("cam", "bad", "仍然没有设备 · 硬件开关大概率还没打开");
+      return;
+    }
+  } catch (e) {
+    log("enumerateDevices 失败：" + e.message, "bad");
+  }
+  startCamera();
+}
+$("btn-rescan").onclick = rescan;
+
+/* ---------------- 手势几何 ---------------- */
+const CONN = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17],
+];
+const FINGERS = [
+  { name: "拇指", idx: [2, 3, 4] },
+  { name: "食指", idx: [5, 6, 7, 8] },
+  { name: "中指", idx: [9, 10, 11, 12] },
+  { name: "无名", idx: [13, 14, 15, 16] },
+  { name: "小指", idx: [17, 18, 19, 20] },
+];
+
+function angleAt(a, b, c) {
+  const v1x = a.x - b.x, v1y = a.y - b.y;
+  const v2x = c.x - b.x, v2y = c.y - b.y;
+  const dot = v1x * v2x + v1y * v2y;
+  const m1 = Math.hypot(v1x, v1y), m2 = Math.hypot(v2x, v2y);
+  if (!m1 || !m2) return 0;
+  return (Math.acos(Math.max(-1, Math.min(1, dot / (m1 * m2)))) * 180) / Math.PI;
+}
+
+function fingerExtended(lm, i) {
+  const f = FINGERS[i];
+  const [a, b, c, d] = f.idx;
+  if (i === 0) return angleAt(lm[a], lm[b], lm[c]) > 140;
+  return angleAt(lm[a], lm[b], lm[c]) > 155 && angleAt(lm[b], lm[c], lm[d]) > 150;
+}
+
+/* ---------------- 主循环 ---------------- */
+function loop() {
+  if (!running) return;
+  rafId = requestAnimationFrame(loop);
+  if (!video.videoWidth) return;
+
+  if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
+    overlay.width = video.videoWidth;
+    overlay.height = video.videoHeight;
+  }
+
+  let res = null;
+  if (modelReady && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    try {
+      res = landmarker.detectForVideo(video, performance.now());
+      mark("detect", "ok", "追踪中");
+    } catch (e) {
+      mark("detect", "bad", "推理异常：" + (e.message || e));
+      log("detectForVideo 异常：" + e.message, "bad");
+    }
+    fpsFrames++;
+  }
+
+  const now = performance.now();
+  if (now - fpsT0 >= 500) {
+    fps = Math.round((fpsFrames * 1000) / (now - fpsT0));
+    fpsFrames = 0;
+    fpsT0 = now;
+    $("m-fps").textContent = fps > 0 ? fps + " fps" : "—";
+  }
+
+  draw(res);
+  updateMetrics(res);
+}
+
+function draw(res) {
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  const W = overlay.width, H = overlay.height;
+  const hands = (res && res.landmarks) || [];
+
+  hands.forEach((lm, hi) => {
+    const col = hi === 0 ? "rgba(103,198,255,.95)" : "rgba(217,187,132,.95)";
+    ctx.lineWidth = Math.max(2, W / 420);
+    ctx.strokeStyle = col;
+    ctx.beginPath();
+    for (const [a, b] of CONN) {
+      ctx.moveTo(lm[a].x * W, lm[a].y * H);
+      ctx.lineTo(lm[b].x * W, lm[b].y * H);
+    }
+    ctx.stroke();
+
+    for (let i = 0; i < lm.length; i++) {
+      const tip = [4, 8, 12, 16, 20].includes(i);
+      ctx.beginPath();
+      ctx.arc(lm[i].x * W, lm[i].y * H, tip ? Math.max(5, W / 150) : Math.max(2.5, W / 300), 0, Math.PI * 2);
+      ctx.fillStyle = tip ? "#ffe6b8" : "rgba(255,255,255,.9)";
+      ctx.fill();
+    }
+
+    // 手掌中心十字
+    const c = lm[9];
+    ctx.strokeStyle = "rgba(255,255,255,.5)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(c.x * W - 12, c.y * H); ctx.lineTo(c.x * W + 12, c.y * H);
+    ctx.moveTo(c.x * W, c.y * H - 12); ctx.lineTo(c.x * W, c.y * H + 12);
+    ctx.stroke();
+  });
+}
+
+let lastLabel = "";
+function updateMetrics(res) {
+  const hands = (res && res.landmarks) || [];
+  $("m-hands").textContent = hands.length ? hands.length + " 只" : "0";
+
+  if (!hands.length) {
+    $("m-label").textContent = "没有手";
+    $("m-label").style.color = "var(--dim)";
+    $("m-score").textContent = "—";
+    $("m-bar").style.width = "0%";
+    document.querySelectorAll(".fg").forEach((el) => el.classList.remove("on"));
+    if (lastLabel !== "none") {
+      log("画面里没有检测到手（把手抬到胸前、距离 40–80cm、光线亮一点）", "warn");
+      lastLabel = "none";
+    }
+    return;
+  }
+
+  const lm = hands[0];
+  const handed = res.handedness && res.handedness[0] && res.handedness[0][0];
+  const flags = FINGERS.map((_, i) => fingerExtended(lm, i));
+  const openness = flags.filter(Boolean).length / 5;
+
+  document.querySelectorAll(".fg").forEach((el, i) => el.classList.toggle("on", flags[i]));
+  $("m-bar").style.width = Math.round(openness * 100) + "%";
+
+  let label = "其他";
+  if (openness <= 0.2) label = "握拳";
+  else if (openness >= 0.8) label = "张开";
+  else if (flags[1] && !flags[2] && !flags[3] && !flags[4]) label = "食指";
+
+  $("m-label").textContent = label + (handed ? " · " + (handed.categoryName === "Left" ? "左手" : "右手") : "");
+  $("m-label").style.color = label === "其他" ? "var(--warn)" : "var(--ok)";
+  $("m-score").textContent = handed ? (handed.score * 100).toFixed(0) + "%" : "—";
+
+  if (label !== lastLabel) {
+    log(`识别结果 → ${label}（张开度 ${openness.toFixed(2)}，各指 ${flags.map((f) => (f ? "1" : "0")).join("")}）`, "ok");
+    lastLabel = label;
+  }
+}
+
+window.addEventListener("beforeunload", stopCamera);
+if (location.search.includes("autostart")) setTimeout(startCamera, 300);
+log("调试台已加载。先看「四项检查」哪一项是红的。", "info");
+</script>
+</body>
+</html>
